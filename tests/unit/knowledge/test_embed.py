@@ -135,11 +135,14 @@ def test_remote_embedding_batches_large_input(monkeypatch) -> None:
     texts = [f"chunk-{i}" for i in range(45)]
     result = embed.embed_knowledge_texts(services, texts)
 
-    # AssertiveProviders cap at 20 -> 45 inputs => 3 requests (20/20/5).
-    assert len(calls) == 3
-    assert calls[0]["json"]["input"] == texts[0:20]
-    assert calls[1]["json"]["input"] == texts[20:40]
-    assert calls[2]["json"]["input"] == texts[40:45]
+    # The conservative common-denominator cap is 10 -> 45 inputs => 5 requests
+    # (10/10/10/10/5); some providers (e.g. Volcano Engine Ark) reject >10.
+    assert len(calls) == 5
+    assert calls[0]["json"]["input"] == texts[0:10]
+    assert calls[1]["json"]["input"] == texts[10:20]
+    assert calls[2]["json"]["input"] == texts[20:30]
+    assert calls[3]["json"]["input"] == texts[30:40]
+    assert calls[4]["json"]["input"] == texts[40:45]
     # Merged vectors stay aligned with input order.
     assert len(result) == 45
     assert result == [[float(i)] for i in range(45)]

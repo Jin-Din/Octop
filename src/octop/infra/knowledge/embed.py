@@ -11,7 +11,9 @@ from octop.infra.agents.providers.opencode_session import ensure_opencode_sessio
 from octop.infra.agents.providers.probe import provider_headers
 
 # Remote OpenAI-compatible embedding APIs cap the number of inputs per request.
-_KNOWLEDGE_EMBEDDING_BATCH_LIMIT = 20
+# OpenAI allows up to 2048, but some providers (e.g. Volcano Engine Ark) reject
+# more than 10 inputs per call; 10 is the safe common denominator.
+_KNOWLEDGE_EMBEDDING_BATCH_LIMIT = 10
 
 
 def embed_knowledge_texts(services: Any, texts: list[str]) -> list[list[float]]:
