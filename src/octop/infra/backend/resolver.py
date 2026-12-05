@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Any
 
 from octop.infra.backend.adapter import row_to_backend_spec
+
+# Bare Windows drive root (``C:/``, ``D:\``, ``D:``) — the Windows counterpart
+# of the POSIX host-root sentinel ``/``. Kept identical to the workspace-seeding
+# check in ``agents/workspace/dir.py`` so both sides classify the same paths.
+_WINDOWS_DRIVE_ROOT_RE = re.compile(r"^[A-Za-z]:[/\\]?$")
 
 
 def default_agent_backend_spec(workspace_dir: Path) -> dict[str, Any]:
@@ -32,13 +38,16 @@ def default_agent_backend_spec(workspace_dir: Path) -> dict[str, Any]:
 
 
 def windows_neutralize_host_root(spec: Any, *, workspace_dir: Path) -> Any:
-    """Windows: rewrite local backends rooted at ``/`` to the agent workspace.
+    """Windows: rewrite local backends rooted at the host/drive root to the workspace.
 
     ``root_dir: "/"`` is the dashboard's default for local backends. On Windows
     it resolves to the *current drive root* (often a different drive than the
     agent workspace), so deepagents virtual-path checks reject every workspace
-    path with ``Path ... outside root directory``. Only ``root_dir`` is rewritten
-    so ``type`` / ``virtual_mode`` and other fields stay intact.
+    path with ``Path ... outside root directory``. The Windows picker's default
+    is a bare drive root such as ``C:/`` (``host_fs_tree_root``), which has the
+    same cross-drive problem, so those sentinels are rewritten too. Only
+    ``root_dir`` is rewritten so ``type`` / ``virtual_mode`` and other fields
+    stay intact.
 
     Applies to top-level ``local_shell`` / ``filesystem`` specs and to the
     ``default`` of composite specs (the default is what anchors the agent
@@ -50,12 +59,12 @@ def windows_neutralize_host_root(spec: Any, *, workspace_dir: Path) -> Any:
     if not isinstance(spec, dict):
         return spec
     kind = spec.get("type")
-    if kind in ("local_shell", "filesystem") and _is_host_root(spec.get("root_dir")):
+    if kind in ("local_shell", "filesystem") and is_windows_host_root(spec.get("root_dir")):
         return {**spec, "root_dir": str(workspace_dir.resolve())}
     if (
         kind == "composite"
         and isinstance(spec.get("default"), dict)
-        and _is_host_root(spec["default"].get("root_dir"))
+        and is_windows_host_root(spec["default"].get("root_dir"))
     ):
         default = spec["default"]
         return {
@@ -74,6 +83,22 @@ def _is_host_root(root: Any) -> bool:
     design.
     """
     return root is not None and str(root).strip() in ("/", "\\", "")
+
+
+def is_windows_host_root(root: Any) -> bool:
+    """Windows host-root sentinel: POSIX ``/`` forms plus a bare drive root.
+
+    A bare drive root (``C:/``, ``D:\\``) is what the Windows root_dir picker
+    shows by default; a workspace on another drive can never sit under it, so it
+    is neutralized exactly like ``/``. A concrete sub-path such as
+    ``D:\\develop`` stays user-pinned and is deliberately left untouched. On
+    POSIX the drive-root regex never matches, leaving just the ``/`` family.
+    """
+    if _is_host_root(root):
+        return True
+    if root is None:
+        return False
+    return bool(_WINDOWS_DRIVE_ROOT_RE.match(str(root).strip()))
 
 
 def resolve_agent_backend_spec(

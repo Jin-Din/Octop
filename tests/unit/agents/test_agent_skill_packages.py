@@ -105,6 +105,28 @@ def test_assert_backend_supports_skill_packages_accepts_host_root(
     )
 
 
+def test_assert_backend_supports_skill_packages_accepts_windows_drive_root(
+    manager: AgentManager,
+) -> None:
+    # The Windows root_dir picker defaults to a bare drive root (``C:/``); it is a
+    # host-root sentinel, not a scoped jail, so skill-package creation must accept it.
+    for root_dir in ("C:/", "D:\\", "E:"):
+        manager.assert_backend_supports_skill_packages(
+            {"type": "local_shell", "root_dir": root_dir, "virtual_mode": True}
+        )
+
+
+def test_assert_backend_supports_skill_packages_rejects_windows_drive_subpath(
+    manager: AgentManager,
+) -> None:
+    # A concrete sub-path is a real scoped jail and cannot host global package paths.
+    with pytest.raises(OctopError) as exc_info:
+        manager.assert_backend_supports_skill_packages(
+            {"type": "local_shell", "root_dir": "C:/data", "virtual_mode": True}
+        )
+    assert exc_info.value.code is ErrorCode.SKILL_PACKAGE_BACKEND_UNSUPPORTED
+
+
 def test_assert_backend_supports_skill_packages_accepts_workspace_scoped_default(
     manager: AgentManager,
     tmp_path: Path,

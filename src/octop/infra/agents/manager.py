@@ -66,6 +66,7 @@ from octop.infra.backend.docker_spec import (
 )
 from octop.infra.backend.resolver import (
     default_agent_backend_spec,
+    is_windows_host_root,
     resolve_agent_backend_spec,
     windows_neutralize_host_root,
 )
@@ -2697,6 +2698,8 @@ class AgentManager:
         POSIX defaults use ``root_dir='/'``. Windows defaults scope the backend to
         the agent workspace (``root_dir='/'`` is unsafe across drives) — both are
         local host backends and may attach absolute ``skills_dir`` package roots.
+        A bare Windows drive root (``C:/``) is the picker's host-root sentinel and
+        is accepted for the same reason; the runtime later scopes it to the workspace.
         """
         if not isinstance(spec, dict):
             return False
@@ -2706,7 +2709,7 @@ class AgentManager:
         root_dir = str(spec.get("root_dir") or "").strip()
         if not root_dir:
             return False
-        if root_dir == "/":
+        if is_windows_host_root(root_dir):
             return True
         if workspace_dir is None:
             return False

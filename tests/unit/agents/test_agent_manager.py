@@ -1560,6 +1560,26 @@ def test_backend_spec_for_row_neutralizes_host_root_on_windows(
     }
 
 
+def test_backend_spec_for_row_neutralizes_windows_drive_root(
+    manager: AgentManager, monkeypatch: Any
+) -> None:
+    # The Windows root_dir picker persists a bare drive root (``C:/``) as the
+    # default. With the workspace on another drive it must be rewritten to the
+    # workspace path, exactly like the ``/`` sentinel, or every read goes out of root.
+    monkeypatch.setattr(os, "name", "nt")
+    row = _row(
+        config_json=json.dumps(
+            {"backend": {"type": "local_shell", "root_dir": "C:/", "virtual_mode": True}}
+        )
+    )
+    ws = manager.resolve_workspace_dir(row.agent_id)
+    assert manager._backend_spec_for_row(row) == {
+        "type": "local_shell",
+        "root_dir": str(ws.resolve()),
+        "virtual_mode": True,
+    }
+
+
 def test_build_harness_config_keeps_fs_permissions_for_local_shell_guard(
     manager: AgentManager,
 ) -> None:

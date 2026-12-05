@@ -17,6 +17,7 @@ from octop.infra.backend.resolver import (
     _is_host_root,
     backend_spec_supports_execution,
     default_agent_backend_spec,
+    is_windows_host_root,
     windows_neutralize_host_root,
 )
 
@@ -132,11 +133,75 @@ def test_windows_neutralize_filesystem_empty_root_scopes_to_workspace(
     }
 
 
-def test_windows_neutralize_keeps_explicit_drive_root(tmp_path: Path) -> None:
+def test_windows_neutralize_keeps_explicit_drive_subpath(tmp_path: Path) -> None:
+    # A concrete sub-path is a deliberate user pin and must not be rewritten.
     spec = {"type": "local_shell", "root_dir": "D:\\develop", "virtual_mode": True}
     with patch("octop.infra.backend.resolver.os", SimpleNamespace(name="nt")):
         out = windows_neutralize_host_root(spec, workspace_dir=tmp_path)
     assert out == spec
+
+
+def test_is_windows_host_root_matches_drive_roots_and_posix_forms() -> None:
+    for root in ("C:/", "C:\\", "D:", "D:/", "d:\\", "/", "\\", "", "  C:/  "):
+        assert is_windows_host_root(root), root
+    for root in ("D:\\develop", "C:/Users/me", "/srv/data", None):
+        assert not is_windows_host_root(root), root
+
+
+def test_windows_neutralize_drive_root_scopes_to_workspace(tmp_path: Path) -> None:
+    # The Windows picker's default ``C:/`` is a host-root sentinel: a workspace on
+    # another drive would otherwise fail every virtual-path check.
+    ws = tmp_path / "agents" / "AGT001"
+    ws.mkdir(parents=True)
+    for root in ("C:/", "D:\\"):
+        spec = {"type": "local_shell", "root_dir": root, "virtual_mode": True}
+        with patch("octop.infra.backend.resolver.os", SimpleNamespace(name="nt")):
+            out = windows_neutralize_host_root(spec, workspace_dir=ws)
+        assert out == {
+            "type": "local_shell",
+            "root_dir": str(ws.resolve()),
+            "virtual_mode": True,
+        }
+
+
+def test_windows_neutralize_filesystem_drive_root_scopes_to_workspace(
+    tmp_path: Path,
+) -> None:
+    ws = tmp_path / "agents" / "AGT001"
+    ws.mkdir(parents=True)
+    spec = {"type": "filesystem", "root_dir": "C:/", "virtual_mode": True}
+    with patch("octop.infra.backend.resolver.os", SimpleNamespace(name="nt")):
+        out = windows_neutralize_host_root(spec, workspace_dir=ws)
+    assert out == {
+        "type": "filesystem",
+        "root_dir": str(ws.resolve()),
+        "virtual_mode": True,
+    }
+
+
+def test_windows_neutralize_drive_root_passthrough_on_posix(tmp_path: Path) -> None:
+    # POSIX must not treat a Windows drive root as a host-root sentinel.
+    spec = {"type": "local_shell", "root_dir": "C:/", "virtual_mode": True}
+    with patch("octop.infra.backend.resolver.os", SimpleNamespace(name="posix")):
+        out = windows_neutralize_host_root(spec, workspace_dir=tmp_path)
+    assert out == spec
+
+
+def test_windows_neutralize_composite_default_drive_root_scoped(tmp_path: Path) -> None:
+    ws = tmp_path / "agents" / "AGT001"
+    ws.mkdir(parents=True)
+    spec: dict[str, Any] = {
+        "type": "composite",
+        "default": {"type": "local_shell", "root_dir": "C:/", "virtual_mode": True},
+        "routes": {},
+    }
+    with patch("octop.infra.backend.resolver.os", SimpleNamespace(name="nt")):
+        out = windows_neutralize_host_root(spec, workspace_dir=ws)
+    assert out["default"] == {
+        "type": "local_shell",
+        "root_dir": str(ws.resolve()),
+        "virtual_mode": True,
+    }
 
 
 def test_windows_neutralize_keeps_missing_root_dir(tmp_path: Path) -> None:
